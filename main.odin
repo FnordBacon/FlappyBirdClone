@@ -9,7 +9,8 @@ main :: proc() {
     // Constants
     WINDOW_WIDTH :: 800
     WINDOW_HEIGHT :: 600
-    SPAWN_RATE :: 2
+    SPAWN_RATE_MIN :: 0.5
+    SPAWN_RATE_MAX :: 2
 
     // Create a window
     rl.InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "Flappy Bird Clone in Odin")
@@ -17,33 +18,56 @@ main :: proc() {
     defer rl.CloseWindow()
 
     // Game Variables
+    IsGameRunning := true
+    score: i32 = 0
+
     spawn_timer: f32 = 0
+    next_spawn_time: f32 = 0
 
     player: Player = player_init(f32(WINDOW_WIDTH / 2), f32(WINDOW_HEIGHT / 2), 10, 15)
     pipe_gap_pool: [10]PipeGap
 
     // Game Loop
-    for !rl.WindowShouldClose() 
+    for !rl.WindowShouldClose()
     {
+        // Update logic
         delta_time := rl.GetFrameTime()
         spawn_timer += delta_time
 
-        if spawn_timer > SPAWN_RATE {
+        if spawn_timer > next_spawn_time {
             pipe_pool_activate_pipe(&pipe_gap_pool, WINDOW_WIDTH)
             spawn_timer = 0
+            next_spawn_time = rand.float32() * (SPAWN_RATE_MAX - SPAWN_RATE_MIN) + SPAWN_RATE_MIN
         }
 
-        // Update logic
+        
+        for &pipe in &pipe_gap_pool {
+            if did_collide(&player, &pipe) {
+                // score += 1
+                player.IsAlive = false
+                IsGameRunning = false
+            }
+        }
+
         player_update(&player, delta_time)
-        pipe_pool_update(&pipe_gap_pool, delta_time)
+        if IsGameRunning {
+            pipe_pool_update(&pipe_gap_pool, delta_time)
+        }
 
         // Draw logic
         rl.BeginDrawing()
         rl.ClearBackground(rl.Color{0,0,0,255})
 
+
         player_draw(&player)
         pipe_pool_draw(&pipe_gap_pool, WINDOW_HEIGHT)
 
+        if !IsGameRunning {
+            text_width := rl.MeasureText("Game Over", 40)
+            rl.DrawText("Game Over", (WINDOW_WIDTH - text_width)/2, WINDOW_HEIGHT/2, 40, rl.Color{255, 0, 0, 225})
+        }
+
+        rl.DrawText(fmt.ctprint("Score: ", score), 10, 10, 20, rl.Color{255, 255, 255, 255})
         rl.EndDrawing()
     }
 }
@@ -84,7 +108,7 @@ player_init :: proc(pos_x, pos_y, w, h: f32) -> Player {
 player_update :: proc(player: ^Player, delta_time: f32) {
     player.velocity_y += 1000 * delta_time // Gravity
 
-    if rl.IsKeyPressed(.SPACE) {
+    if rl.IsKeyPressed(.SPACE) && player.IsAlive {
         player.velocity_y = player.speed
     }
 
@@ -93,7 +117,11 @@ player_update :: proc(player: ^Player, delta_time: f32) {
 
 player_draw :: proc(player: ^Player)
 {
-    rl.DrawEllipse(i32(player.position_x), i32(player.position_y), player.height, player.width, rl.Color{0, 127, 255, 255})
+    if player.IsAlive {
+        rl.DrawEllipse(i32(player.position_x), i32(player.position_y), player.height, player.width, rl.Color{0, 127, 255, 255})
+    } else {
+        rl.DrawEllipse(i32(player.position_x), i32(player.position_y), player.width, player.height, rl.Color{0, 127, 255, 255})
+    }
 }
 
 
@@ -123,7 +151,7 @@ pipe_gap_draw :: proc(pipe_gap: ^PipeGap, window_max_y: i32)
 {
     top: i32 = 0
     bottom := window_max_y
-    right := i32(pipe_gap.position_x + pipe_gap.width)
+    right := i32(pipe_gap.position_x)
     
     gap_top := i32(pipe_gap.position_y)
     gap_bottom := i32(pipe_gap.position_y + pipe_gap.height)
@@ -136,11 +164,14 @@ pipe_gap_draw :: proc(pipe_gap: ^PipeGap, window_max_y: i32)
 }
 
 pipe_gap_reset :: proc(pipe_gap: ^PipeGap, window_max_x: i32) {
+    max: f32 = 300
+    min: f32 = 150
+
     pipe_gap.IsActive = true
-    pipe_gap.position_x = f32(window_max_x) + 100
-    pipe_gap.position_y = rand.float32() * (300 - 100) + 100
+    pipe_gap.position_x = f32(window_max_x) + 0
+    pipe_gap.position_y = rand.float32() * (max - min) + min
     pipe_gap.width = 80
-    pipe_gap.height = rand.float32() * (300 - 100) + 100
+    pipe_gap.height = rand.float32() * (max - min) + min
 }
 
 /// Pool Methods
@@ -165,8 +196,32 @@ pipe_pool_activate_pipe :: proc(pool: ^[$N]PipeGap, window_max_x: i32) {
     for &pipe_gap in pool^ {
         if !pipe_gap.IsActive {
             pipe_gap_reset(&pipe_gap, window_max_x)
-
             break
         }
     }
+}
+
+// Collision Methods
+did_collide :: proc(player : ^Player, pipe_gap : ^PipeGap) -> bool {
+    gap_top := pipe_gap.position_y
+    gap_bottom := gap_top + pipe_gap.height
+    pipe_left := pipe_gap.position_x
+    pipe_right := pipe_left + pipe_gap.width
+
+    top := player.position_y
+    bottom := player.position_y + player.height
+    left := player.position_x
+    right := player.position_x + player.width
+
+    // your inside the top pipe
+    if (right > pipe_left && left < pipe_right) && top < gap_top {
+        return true
+    }
+
+    // your inside the bottom pipe
+    if (right > pipe_left && left < pipe_right) && bottom > gap_bottom {
+        return true
+    }
+
+    return false
 }
