@@ -26,6 +26,12 @@ main :: proc() {
 
     player: Player = player_init(f32(WINDOW_WIDTH / 2), f32(WINDOW_HEIGHT / 2), 10, 15)
     pipe_gap_pool: [10]PipeGap
+    window_bounds := Rect{
+        x = 0,
+        y = 0,
+        width = WINDOW_WIDTH,
+        height = WINDOW_HEIGHT,
+    }
 
     // Game Loop
     for !rl.WindowShouldClose()
@@ -42,7 +48,7 @@ main :: proc() {
 
         
         for &pipe in &pipe_gap_pool {
-            if did_collide(&player, &pipe) {
+            if did_hit_pipe(&player, &pipe) || did_leave_window(&player, window_bounds) {
                 // score += 1
                 player.IsAlive = false
                 IsGameRunning = false
@@ -76,14 +82,10 @@ main :: proc() {
 Player :: struct {
     IsAlive: bool,
 
-    position_x: f32,
-    position_y: f32,
+    using bounding_box : Rect,
 
     velocity_x: f32,
     velocity_y: f32,
-
-    width: f32,
-    height: f32,
 
     speed: f32,
 }
@@ -92,8 +94,8 @@ player_init :: proc(pos_x, pos_y, w, h: f32) -> Player {
     return Player{
         IsAlive = true,
 
-        position_x = pos_x,
-        position_y = pos_y,
+        x = pos_x,
+        y = pos_y,
 
         velocity_x = 0,
         velocity_y = 0,
@@ -112,15 +114,15 @@ player_update :: proc(player: ^Player, delta_time: f32) {
         player.velocity_y = player.speed
     }
 
-    player.position_y += player.velocity_y * delta_time
+    player.y += player.velocity_y * delta_time
 }
 
 player_draw :: proc(player: ^Player)
 {
     if player.IsAlive {
-        rl.DrawEllipse(i32(player.position_x), i32(player.position_y), player.height, player.width, rl.Color{0, 127, 255, 255})
+        rl.DrawEllipse(i32(player.x + player.width / 2), i32(player.y + player.height / 2), player.height, player.width, rl.Color{0, 127, 255, 255})
     } else {
-        rl.DrawEllipse(i32(player.position_x), i32(player.position_y), player.width, player.height, rl.Color{0, 127, 255, 255})
+        rl.DrawEllipse(i32(player.x + player.height / 2), i32(player.y + player.width / 2), player.width, player.height, rl.Color{0, 127, 255, 255})
     }
 }
 
@@ -128,21 +130,14 @@ player_draw :: proc(player: ^Player)
 /// Pipe Elements
 PipeGap :: struct {
     IsActive: bool,
-
-    // the position of the gap between the pipes
-    position_x: f32,
-    position_y: f32,
-
-    // the size of the gap in the pipes
-    width: f32,
-    height: f32,
+    using bounding_box: Rect,
 }
 
 pipe_gap_update :: proc(pipe_gap: ^PipeGap, delta_time: f32) {
-    pipe_gap.position_x += -230 * delta_time
+    pipe_gap.x += -230 * delta_time
 
     // disable the pipe_gap when its past the edge of the screen
-    if pipe_gap.position_x + pipe_gap.width < -100 {
+    if pipe_gap.x + pipe_gap.width < -100 {
         pipe_gap.IsActive = false
     }
 }
@@ -151,10 +146,10 @@ pipe_gap_draw :: proc(pipe_gap: ^PipeGap, window_max_y: i32)
 {
     top: i32 = 0
     bottom := window_max_y
-    right := i32(pipe_gap.position_x)
+    right := i32(pipe_gap.x)
     
-    gap_top := i32(pipe_gap.position_y)
-    gap_bottom := i32(pipe_gap.position_y + pipe_gap.height)
+    gap_top := i32(pipe_gap.y)
+    gap_bottom := i32(pipe_gap.y + pipe_gap.height)
 
     // upper pipe
     rl.DrawRectangle(right, top, i32(pipe_gap.width), gap_top, rl.Color{0, 255, 0, 255})
@@ -168,8 +163,8 @@ pipe_gap_reset :: proc(pipe_gap: ^PipeGap, window_max_x: i32) {
     min: f32 = 150
 
     pipe_gap.IsActive = true
-    pipe_gap.position_x = f32(window_max_x) + 0
-    pipe_gap.position_y = rand.float32() * (max - min) + min
+    pipe_gap.x = f32(window_max_x) + 0
+    pipe_gap.y = rand.float32() * (max - min) + min
     pipe_gap.width = 80
     pipe_gap.height = rand.float32() * (max - min) + min
 }
@@ -202,16 +197,16 @@ pipe_pool_activate_pipe :: proc(pool: ^[$N]PipeGap, window_max_x: i32) {
 }
 
 // Collision Methods
-did_collide :: proc(player : ^Player, pipe_gap : ^PipeGap) -> bool {
-    gap_top := pipe_gap.position_y
+did_hit_pipe :: proc(player : ^Player, pipe_gap : ^PipeGap) -> bool {
+    gap_top := pipe_gap.y
     gap_bottom := gap_top + pipe_gap.height
-    pipe_left := pipe_gap.position_x
+    pipe_left := pipe_gap.x
     pipe_right := pipe_left + pipe_gap.width
 
-    top := player.position_y
-    bottom := player.position_y + player.height
-    left := player.position_x
-    right := player.position_x + player.width
+    top := player.y
+    bottom := player.y + player.height
+    left := player.x
+    right := player.x + player.width
 
     // your inside the top pipe
     if (right > pipe_left && left < pipe_right) && top < gap_top {
@@ -224,4 +219,32 @@ did_collide :: proc(player : ^Player, pipe_gap : ^PipeGap) -> bool {
     }
 
     return false
+}
+
+did_leave_window :: proc(player : ^Player, window_bounding_box : Rect) -> bool {
+    return !is_collision(player.bounding_box, window_bounding_box)
+}
+
+Rect :: struct {
+    width: f32,
+    height: f32,
+    x: f32,
+    y: f32,
+}
+
+is_collision :: proc(rectA, rectB : Rect) -> bool {
+    leftA := rectA.x
+    rightA := rectA.x + rectA.width
+    topA := rectA.y
+    bottomA := rectA.y + rectA.height
+
+    leftB := rectB.x
+    rightB := rectB.x + rectB.width
+    topB := rectB.y
+    bottomB := rectB.y + rectB.height
+
+    is_x_overlap := !(leftA > rightB || rightA < leftB)
+    is_y_overlap := !(topA > bottomB || bottomA < topB)
+
+    return is_x_overlap && is_y_overlap
 }
