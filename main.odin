@@ -1,5 +1,6 @@
 package main
 
+import "core:flags/example"
 import "core:fmt"
 import rl "vendor:raylib"
 import "core:math/rand"
@@ -18,11 +19,13 @@ main :: proc() {
     defer rl.CloseWindow()
 
     // Game Variables
-    IsGameRunning := true
+    game_state: Game_State = Game_State.StartScreen
+
     score: i32 = 0
 
     spawn_timer: f32 = 0
     next_spawn_time: f32 = 0
+    reveal_timer: f32 = 0
 
     player: Player = player_init(f32(WINDOW_WIDTH / 2), f32(WINDOW_HEIGHT / 2), 10, 15)
     pipe_gap_pool: [10]PipeGap
@@ -33,48 +36,124 @@ main :: proc() {
         height = WINDOW_HEIGHT,
     }
 
+    StartScreen_Label := "Press Space to Start"
+    GameOver_Label := "Game Over"
+    StartScreen_text_width := rl.MeasureText(fmt.ctprint(StartScreen_Label), 40)
+    GameOver_text_width := rl.MeasureText(fmt.ctprint(GameOver_Label), 40)
+
     // Game Loop
     for !rl.WindowShouldClose()
     {
         // Update logic
         delta_time := rl.GetFrameTime()
-        spawn_timer += delta_time
 
-        if spawn_timer > next_spawn_time {
-            pipe_pool_activate_pipe(&pipe_gap_pool, WINDOW_WIDTH)
-            spawn_timer = 0
-            next_spawn_time = rand.float32() * (SPAWN_RATE_MAX - SPAWN_RATE_MIN) + SPAWN_RATE_MIN
-        }
-
-        
-        for &pipe in &pipe_gap_pool {
-            if did_hit_pipe(&player, &pipe) || did_leave_window(&player, window_bounds) {
-                // score += 1
-                player.IsAlive = false
-                IsGameRunning = false
+        switch game_state {
+            case Game_State.StartScreen: {
+                if rl.IsKeyReleased(.SPACE) {
+                    game_state = Game_State.InPlay
+                }
             }
-        }
+            
+            case Game_State.InPlay: {
+                spawn_timer += delta_time
 
-        player_update(&player, delta_time)
-        if IsGameRunning {
-            pipe_pool_update(&pipe_gap_pool, delta_time)
+                if spawn_timer > next_spawn_time {
+                    pipe_pool_activate_pipe(&pipe_gap_pool, WINDOW_WIDTH)
+                    spawn_timer = 0
+                    next_spawn_time = rand.float32() * (SPAWN_RATE_MAX - SPAWN_RATE_MIN) + SPAWN_RATE_MIN
+                }
+                
+                for &pipe in &pipe_gap_pool {
+                    if (pipe.IsActive) {
+                        // check if the game should end
+                        if did_hit_pipe(&player, &pipe) || did_leave_window(&player, window_bounds) {
+                            player.IsAlive = false
+                            game_state = Game_State.GameOver
+                        }
+                        else
+                        { // check if a point should be awarded
+                            if !pipe.Scored && pipe.x + pipe.width < player.x {
+                                pipe.Scored = true
+                                score += 1
+                            }
+                        }
+                    }
+                }
+
+                player_update(&player, delta_time)
+                pipe_pool_update(&pipe_gap_pool, delta_time)
+            }
+
+            case Game_State.GameOver: {
+                reveal_timer += delta_time
+                player_update(&player, delta_time)
+                if rl.IsKeyReleased(.R) {
+                    score = 0
+                    reveal_timer = 0
+                    reset_game_state(&player, window_bounds, &pipe_gap_pool)
+                    game_state = Game_State.InPlay
+                }
+            }
         }
 
         // Draw logic
         rl.BeginDrawing()
         rl.ClearBackground(rl.Color{0,0,0,255})
 
+        switch game_state {
+            case Game_State.StartScreen: {
+                rl.DrawRectangle(10,10,WINDOW_WIDTH-20,WINDOW_HEIGHT-20, rl.Color{30, 30, 30, 255})
+                rl.DrawText(fmt.ctprint(StartScreen_Label), (WINDOW_WIDTH - StartScreen_text_width)/2, WINDOW_HEIGHT/2, 40, rl.Color{0, 255, 0, 225})
+            }
 
-        player_draw(&player)
-        pipe_pool_draw(&pipe_gap_pool, WINDOW_HEIGHT)
+            case Game_State.InPlay: {
+                player_draw(&player)
+                pipe_pool_draw(&pipe_gap_pool, WINDOW_HEIGHT)
 
-        if !IsGameRunning {
-            text_width := rl.MeasureText("Game Over", 40)
-            rl.DrawText("Game Over", (WINDOW_WIDTH - text_width)/2, WINDOW_HEIGHT/2, 40, rl.Color{255, 0, 0, 225})
+                rl.DrawText(fmt.ctprint("Score: ", score), 10, 10, 20, rl.Color{255, 255, 255, 255})
+            }
+
+            case Game_State.GameOver: {
+                player_draw(&player)
+                pipe_pool_draw(&pipe_gap_pool, WINDOW_HEIGHT)
+
+                label := "Your Final Score: "
+                text_width := rl.MeasureText(fmt.ctprint(label, score), 30)
+
+                rl.DrawText(fmt.ctprint(label, score), (WINDOW_WIDTH - text_width)/2, (WINDOW_HEIGHT-30)/2, 30, rl.Color{60, 30, 30, 225})
+
+                rl.DrawText(fmt.ctprint(GameOver_Label), (WINDOW_WIDTH - GameOver_text_width)/2, (WINDOW_HEIGHT + 40)/2, 40, rl.Color{255, 0, 0, 225})
+
+                if reveal_timer > 1.5 {
+                    label := "Press R to Start Over"
+                    text_width := rl.MeasureText(fmt.ctprint(label), 20)
+                    rl.DrawText(fmt.ctprint(label), (WINDOW_WIDTH - text_width)/2, WINDOW_HEIGHT/2+20+40, 20, rl.Color{60, 30, 30, 225})
+                }
+            }
         }
 
-        rl.DrawText(fmt.ctprint("Score: ", score), 10, 10, 20, rl.Color{255, 255, 255, 255})
         rl.EndDrawing()
+    }
+}
+
+/// Game State
+Game_State :: enum {
+    StartScreen,
+    InPlay,
+    GameOver,
+}
+
+reset_game_state :: proc(player: ^Player, window_bounds: Rect, pool: ^[$N]PipeGap) {
+    // reset player
+    player.IsAlive = true
+    player.x = f32(window_bounds.width / 2)
+    player.y = f32(window_bounds.height / 2)
+    player.velocity_x = 0
+    player.velocity_y = 0
+
+    // reset pipes
+    for &pipe_gap in pool^ {
+        pipe_gap.IsActive = false
     }
 }
 
@@ -130,7 +209,8 @@ player_draw :: proc(player: ^Player)
 /// Pipe Elements
 PipeGap :: struct {
     IsActive: bool,
-    using bounding_box: Rect,
+    Scored: bool,
+    using gap_bounding_box: Rect,
 }
 
 pipe_gap_update :: proc(pipe_gap: ^PipeGap, delta_time: f32) {
@@ -163,6 +243,7 @@ pipe_gap_reset :: proc(pipe_gap: ^PipeGap, window_max_x: i32) {
     min: f32 = 150
 
     pipe_gap.IsActive = true
+    pipe_gap.Scored = false
     pipe_gap.x = f32(window_max_x) + 0
     pipe_gap.y = rand.float32() * (max - min) + min
     pipe_gap.width = 80
