@@ -6,12 +6,11 @@ In this game the player can only control the vertical position of the player cha
 ## Todo:
 - [x] drawing the player character
 - [x] player character gravity
-- control of the player character with the space bar
-- drawing the pipes
-- pipe movement
-- pipe pool and spawning
-- collision detection between the pipes and the player character
-- distance counter on the top left of the screen
-- end game screen
-- start screen
-- name entry and high score board
+- [x] control of the player character with the space bar
+- [x] drawing the pipes
+- [x] pipe movement
+- [x] pipe pool and spawning
+- [x] collision detection between the pipes and the player character
+- [x] score
+- [x] end game screen
+- [x] start screen
